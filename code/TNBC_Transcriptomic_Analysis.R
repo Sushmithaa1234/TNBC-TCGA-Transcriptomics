@@ -390,113 +390,128 @@ hub_df_tnbc <- extract_hub_genes(
 )
 
 # ==============================================================================
-# 13. Survival Analysis (TNBC SAMPLES ONLY)
+# 13. Survival Analysis
 # ==============================================================================
 
-# 1. Identify and extract clinical data for TNBC patients
 tnbc_indices <- which(colData(expression_combined_filtered)$group == "TNBC")
+
 tnbc_barcodes <- colnames(expression_combined_filtered)[tnbc_indices]
-tnbc_patients_list <- substr(tnbc_barcodes, 1, 12)
+
+tnbc_patients <- substr(tnbc_barcodes, 1, 12)
 
 clinical_tnbc <- tcga_brca_clin %>%
-  filter(bcr_patient_barcode %in% tnbc_patients_list) %>%
-  select(bcr_patient_barcode, vital_status, death_days_to, last_contact_days_to) %>%
+  filter(bcr_patient_barcode %in% tnbc_patients) %>%
+  select(
+    bcr_patient_barcode,
+    vital_status,
+    death_days_to,
+    last_contact_days_to
+  ) %>%
   mutate(
-    # Create a unified survival time column
-    survival_time = as.numeric(ifelse(vital_status == "Dead", death_days_to, last_contact_days_to)),
-    # Convert time to months for clean, standard clinical presentation
-    survival_months = survival_time / 30.4375,
-    # Code the event (1 = Dead, 0 = Alive/Censored)
+    survival_days = as.numeric(
+      ifelse(
+        vital_status == "Dead",
+        death_days_to,
+        last_contact_days_to
+      )
+    ),
+    survival_months = survival_days / 30.4375,
     event = ifelse(vital_status == "Dead", 1, 0)
   ) %>%
-  # Eliminate any records missing critical clinical endpoints
-  filter(!is.na(survival_months) & survival_months > 0)
+  filter(
+    !is.na(survival_months),
+    survival_months > 0
+  )
 
-cat("TNBC patients with valid survival data:", nrow(clinical_tnbc), "\n\n")
+top_hubs <- hub_df_tnbc$ensembl_id[1:10]
 
-# 2. Extract expression profiles from the VST matrix
-top_hubs_for_survival <- hub_df$ensembl_id[1:10]
-hub_expr_tnbc <- assay(vst)[top_hubs_for_survival, tnbc_indices]
-colnames(hub_expr_tnbc) <- tnbc_patients_list
+hub_expression <- assay(vst)[top_hubs, tnbc_indices]
 
-# 3. Run Cox proportional hazards regression using clean dataframe operations
+colnames(hub_expression) <- tnbc_patients
+
 cox_results <- data.frame()
 
-for (gene in top_hubs_for_survival) {
-  # Build a temporary dataframe for the current gene expression profile
-  gene_df <- data.frame(
-    bcr_patient_barcode = names(hub_expr_tnbc[gene, ]),
-    expression = as.numeric(hub_expr_tnbc[gene, ])
+for (gene in top_hubs) {
+  
+  gene_expression <- data.frame(
+    bcr_patient_barcode = names(hub_expression[gene, ]),
+    expression = as.numeric(hub_expression[gene, ])
   )
   
-  # Automatically aligns expression data with clinical profiles
-  surv_data <- inner_join(clinical_tnbc, gene_df, by = "bcr_patient_barcode")
+  survival_data <- inner_join(
+    clinical_tnbc,
+    gene_expression,
+    by = "bcr_patient_barcode"
+  )
   
-  if (nrow(surv_data) < 10) next
+  if (nrow(survival_data) < 10) next
   
-  # Fit the Cox proportional hazards model
-  cox_fit <- coxph(Surv(survival_months, event) ~ expression, data = surv_data)
-  cox_summary <- summary(cox_fit)
+  fit <- coxph(
+    Surv(survival_months, event) ~ expression,
+    data = survival_data
+  )
   
-  # Extract gene symbol from your reference dataframe
-  gene_symbol <- hub_df$gene_symbol[hub_df$ensembl_id == gene]
+  fit_summary <- summary(fit)
   
-  # Append results securely
-  cox_results <- rbind(cox_results, data.frame(
-    gene_symbol = gene_symbol,
-    ensembl_id = gene,
-    hazard_ratio = cox_summary$conf.int[1],
-    hr_lower = cox_summary$conf.int[3],
-    hr_upper = cox_summary$conf.int[4],
-    pvalue = cox_summary$coefficients[5],
-    n_samples = nrow(surv_data)
-  ))
+  gene_symbol <- hub_df_tnbc$gene_symbol[
+    hub_df_tnbc$ensembl_id == gene
+  ]
+  
+  cox_results <- rbind(
+    cox_results,
+    data.frame(
+      gene_symbol = gene_symbol,
+      ensembl_id = gene,
+      hazard_ratio = fit_summary$conf.int[1],
+      hr_lower = fit_summary$conf.int[3],
+      hr_upper = fit_summary$conf.int[4],
+      pvalue = fit_summary$coefficients[5],
+      n_samples = nrow(survival_data)
+    )
+  )
+  
 }
 
-# 4. Sort, print, and save the corrected models
-if (nrow(cox_results) > 0) {
-  cox_results_sorted <- cox_results[order(cox_results$pvalue), ]
-  cat("Corrected Cox Regression Results (VST-Stabilized Hub Genes):\n")
-  print(cox_results_sorted)
-  
-  if (!dir.exists("Results")) dir.create("Results")
-  write.csv(
-    cox_results_sorted,
-    file = "Results/Cox_Regression_TopHubs_Corrected.csv",
-    row.names = FALSE,
-    quote = FALSE
-  )
-  cat("\n Corrected Cox regression table saved to file.\n\n")
+cox_results <- cox_results[
+  order(cox_results$pvalue),
+]
+
+write.csv(
+  cox_results,
+  file = "Results/Cox_Regression_TNBCHubGenes.csv",
+  row.names = FALSE,
+  quote = FALSE
+)
   
   # ==============================================================================
-  # 13. Kaplan-Meier Survival Curves (Top 3 Hits)
+  # 14. Kaplan-Meier Survival Curves (Top 3 Hits)
   # ==============================================================================
   
-  top_3_genes <- cox_results_sorted$ensembl_id[1:3]
+  top_genes <- cox_results$ensembl_id[1:3]
   km_plots_list <- list()
   
   for (i in 1:3) {
-    gene <- top_3_genes[i]
-    gene_symbol <- cox_results_sorted$gene_symbol[cox_results_sorted$ensembl_id == gene]
+    gene <- top_genes[i]
+    gene_symbol <- cox_results$gene_symbol[cox_results$ensembl_id == gene]
     
-    gene_df <- data.frame(
-      bcr_patient_barcode = names(hub_expr_tnbc[gene, ]),
-      expression = as.numeric(hub_expr_tnbc[gene, ])
+    gene_expression <- data.frame(
+      bcr_patient_barcode = names(hub_expression[gene, ]),
+      expression = as.numeric(hub_expression[gene, ])
     )
     
-    surv_data <- inner_join(clinical_tnbc, gene_df, by = "bcr_patient_barcode")
+    survival_data <- inner_join(clinical_tnbc, gene_expression, by = "bcr_patient_barcode")
     
     # Stratify patients into High vs Low groups based on the cohort median
-    median_expr <- median(surv_data$expression, na.rm = TRUE)
-    surv_data$group <- ifelse(surv_data$expression > median_expr, "High", "Low")
+    median_expr <- median(survival_data$expression, na.rm = TRUE)
+    survival_data$group <- ifelse(survival_data$expression > median_expr, "High", "Low")
     
     # Fit the non-parametric Kaplan-Meier model
-    km_fit <- survfit(Surv(survival_months, event) ~ group, data = surv_data)
+    km_fit <- survfit(Surv(survival_months, event) ~ group, data = survival_data)
     
     # Generate ggplot object
     p <- ggsurvplot(
       km_fit,
-      data = surv_data,
+      data = survival_data,
       pval = TRUE,                       
       pval.method = TRUE,                
       risk.table = TRUE,                 
@@ -513,7 +528,7 @@ if (nrow(cox_results) > 0) {
   }
   
   # Save individual high-resolution figures
-  if (!dir.exists("Figures")) dir.create("Figures")
+  if (!dir.exists("Figures")) dir.create("Figures"){
   
   for (symbol in names(km_plots_list)) {
     filename <- paste0("Figures/05_KM_Curve_", symbol, ".png")
@@ -522,8 +537,6 @@ if (nrow(cox_results) > 0) {
     dev.off()
   }
   
-  cat("High-resolution, publication-ready KM curves saved to Figures/ directory.\n")
+  cat("KM curves saved to Figures/ directory.\n")
   
-} else {
-  cat("Warning: No hub genes were processed successfully.\n")
-}
+  }
