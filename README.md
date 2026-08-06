@@ -8,7 +8,7 @@ A reproducible transcriptomic analysis of Triple-Negative Breast Cancer (TNBC) u
 
 Triple-Negative Breast Cancer (TNBC) is an aggressive subtype of breast cancer characterized by the absence of estrogen receptor (ER), progesterone receptor (PR), and HER2 expression. Although numerous transcriptomic studies have characterized TNBC, understanding how differential expression, biological pathways, and co-expression networks collectively describe the disease remains valuable for interpreting its molecular landscape.
 
-This project implements a fully reproducible RNA-seq analysis pipeline using publicly available TCGA-BRCA data. Rather than focusing on individual biomarkers, the study integrates multiple complementary analyses to characterize transcriptional changes associated with TNBC.
+This project implements a fully reproducible RNA-seq analysis pipeline using publicly available TCGA-BRCA data. Rather than focusing on individual biomarkers, the study integrates differential expression analysis, Gene Ontology enrichment, co-expression network analysis, hub gene identification, and survival analysis to characterize the transcriptional landscape of Triple-Negative Breast Cancer.
 
 ---
 
@@ -18,7 +18,8 @@ This project aimed to:
 
 - Identify genes differentially expressed between TNBC tumors and normal breast tissue.
 - Characterize biological processes enriched among dysregulated genes.
-- Construct a TNBC-specific gene co-expression network.
+- Construct a gene co-expression network to characterize transcriptional organization associated with TNBC.
+- Construct a TNBC-specific co-expression network to identify candidate hub genes for survival analysis.
 - Identify highly connected hub genes within the network.
 - Evaluate whether highly connected hub genes are associated with overall survival.
 
@@ -68,13 +69,17 @@ Low-count filtering
       │
 Variance Stabilizing Transformation
       │
-Differential Expression (DESeq2)
+Differential Expression
       │
 Gene Ontology Enrichment
       │
-TNBC Co-expression Network
+Combined Co-expression Network
       │
-Hub Gene Identification
+Combined Hub Genes
+      │
+TNBC-specific Co-expression Network
+      │
+Candidate Hub Genes
       │
 Survival Analysis
 ```
@@ -131,16 +136,11 @@ Overall, functional enrichment demonstrated that proliferative and mitotic progr
 
 ---
 
-## TNBC Co-expression Network
+## Co-expression Network Analysis
 
-A TNBC-specific gene co-expression network was constructed using Pearson correlation coefficients between differentially expressed genes.
+Two Pearson correlation-based co-expression networks were constructed using the differentially expressed genes.
 
-Network edges were defined using:
-
-- Pearson correlation
-- |r| ≥ 0.70
-
-Hub genes were identified using degree centrality.
+A **combined TNBC–normal network** was generated to characterize the transcriptional organization underlying the transition from normal breast tissue to TNBC. Network edges were defined using a Pearson correlation threshold of |r| ≥ 0.70, and hub genes were identified using degree centrality.
 
 The highest-ranked hub genes included:
 
@@ -155,17 +155,17 @@ The highest-ranked hub genes included:
 - PALMD
 - AKAP12
 
-Unlike the genes identified through differential expression analysis, the highest-ranked hub genes were predominantly associated with structural organization, stromal biology, vascular regulation, and cell–microenvironment interactions.
+Unlike the top differentially expressed genes, which were dominated by regulators of cell-cycle progression, the highest-ranked network hub genes were primarily associated with structural organization, stromal biology, vascular regulation, and cell–microenvironment interactions.
+
+A **TNBC-specific co-expression network** was subsequently constructed using only TNBC samples to identify candidate hub genes for downstream survival analysis.
 
 ---
 
 ## Survival Analysis
 
-The ten highest-ranked hub genes were evaluated using Cox proportional hazards regression.
+The ten highest-ranked hub genes identified from the **TNBC-specific co-expression network** were evaluated using Cox proportional hazards regression.
 
-None of the evaluated hub genes demonstrated statistically significant associations with overall survival within the TNBC cohort.
-
-These findings suggest that network centrality alone does not necessarily imply prognostic significance.
+None of the evaluated hub genes demonstrated statistically significant associations with overall survival within the TNBC cohort, suggesting that network centrality within the disease-specific transcriptional network did not necessarily correspond to prognostic significance in this dataset.
 
 ---
 
