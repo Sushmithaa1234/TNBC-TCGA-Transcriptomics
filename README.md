@@ -229,7 +229,7 @@ If you use this repository, please cite:
 
 *Transcriptional Alterations in Triple-Negative Breast Cancer: Differential Expression, Functional Enrichment and Co-Expression Network Analysis of TCGA-BRCA.*
 
-*(Preprint DOI will be added upon publication.)*
+https://doi.org/10.21203/rs.3.rs-10727680/v1
 
 ---
 
